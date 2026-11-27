@@ -35,3 +35,28 @@ impl LowPassEffectSimple {
         }
     }
 }
+
+pub struct LowPassInlineSimple {
+    previous_sample: AudioSample,
+    alpha: AudioSample,
+}
+
+impl LowPassInlineSimple {
+    pub fn new() -> Self {
+        LowPassInlineSimple {
+            previous_sample: 0,
+            alpha: AUDIO_SAMPLE_ONE,
+        }
+    }
+    pub fn set_eq_freq(&mut self, cutoff_frequency: f64, sample_rate: f64) {
+        let dt: f64 = 1.0 / sample_rate;
+        let alpha = dt / ((1.0 / cutoff_frequency) + dt);
+        self.alpha = sample_from_float(alpha);
+    }
+    pub fn pipe_new_sample(&mut self, sample: AudioSample) -> AudioSample {
+        let result = multiply_sample(self.alpha, sample)
+            + multiply_sample(AUDIO_SAMPLE_ONE - self.alpha, self.previous_sample);
+        self.previous_sample = result;
+        result
+    }
+}

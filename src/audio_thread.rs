@@ -165,11 +165,11 @@ pub fn run() {
 
     let (sound_tx, sound_rx) = sync_channel(3);
 
-    let mut audio_file = audio_file::load_wave_file("test_sounds/Music.wav");
     let stream_config = stream_config.expect("No suitable audio found");
     let config: StreamConfig = stream_config.into();
     let channel_count = config.channels;
     let sample_rate = config.sample_rate;
+    let mut audio_file = audio_file::load_wave_file("test_sounds/Music.wav", sample_rate);
 
     let mut outputter = AudioOutputter::new(sound_rx, config);
 
@@ -186,6 +186,10 @@ pub fn run() {
     stream.play();
     let mut output_buffer = AudioChunk::new(usize::from(channel_count), 512, sample_rate);
 
+    let mut loop_id = 0;
+    let loops_per_print = 100;
+    let mut render_time_sum: u128 = 0;
+    let mut wait_time_sum: u128 = 0;
     loop {
         let render_start_time = SystemTime::now();
         audio_file.write_buffer(&mut output_buffer);
@@ -198,12 +202,20 @@ pub fn run() {
             }
         };
         let wait_time = SystemTime::now().duration_since(render_end_time).unwrap();
-        println!(
-            "Frame time: {}µs, Wait time: {}µs, Deadline percent: {:.1}%",
-            render_time.as_micros(),
-            wait_time.as_micros(),
-            (render_time.as_nanos() as f64) / ((wait_time + render_time).as_nanos() as f64) * 100.0
-        );
+        render_time_sum += render_time.as_micros();
+        wait_time_sum += wait_time.as_micros();
+        loop_id += 1;
+        if loop_id >= loops_per_print {
+            println!(
+                "Frame time: {}µs, Wait time: {}µs, Deadline percent: {:.1}%",
+                render_time_sum / loops_per_print,
+                wait_time_sum / loops_per_print,
+                (render_time_sum as f64) / ((render_time_sum + wait_time_sum) as f64) * 100.0
+            );
+            wait_time_sum = 0;
+            render_time_sum = 0;
+            loop_id = 0;
+        }
     }
 }
 

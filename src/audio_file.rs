@@ -9,16 +9,17 @@ use crate::{
     audio_chunk::{
         self, AUDIO_SAMPLE_ONE, AudioChunk, AudioSample, AudioSampleBlock, sample_from_float,
     },
-    effects::LowPassEffectSimple,
+    effects::{LowPassEffectSimple, LowPassInlineSimple},
 };
 
 pub struct AudioFile {
     pub data: AudioChunk,
     pub pointer: usize,
     pub sample_rate: u32,
-    pub eq: LowPassEffectSimple,
-    pub resample_l: u32,
-    pub resample_m: u32,
+    pub output_sample_rate: u32,
+    pub resampler_eq: Vec<LowPassInlineSimple>,
+    pub resample_l: usize,
+    pub resample_m: usize,
 }
 
 fn get_gcd(a: u32, b: u32) -> u32 {
@@ -32,66 +33,87 @@ fn get_gcd(a: u32, b: u32) -> u32 {
 }
 
 impl AudioFile {
-    pub fn new(data: AudioChunk, sample_rate: u32) -> AudioFile {
+    pub fn new(data: AudioChunk, sample_rate: u32, output_sample_rate: u32) -> AudioFile {
         let test = sample_from_float(1.0);
         assert_eq!(test, AUDIO_SAMPLE_ONE);
+
+        let lowest_sample_rate = min(output_sample_rate, sample_rate);
+        let resample_gcd = get_gcd(output_sample_rate, sample_rate);
+        let resample_l = usize::try_from(output_sample_rate / resample_gcd).unwrap();
+        let resample_m = usize::try_from(sample_rate / resample_gcd).unwrap();
+        let niquist_freq = lowest_sample_rate / 2;
+        println!(
+            "Niquist: {}, L: {}, M: {}",
+            niquist_freq, resample_l, resample_m
+        );
+
+        let mut resampler_eq: Vec<LowPassInlineSimple> = Vec::new();
+        resampler_eq.resize_with(data.channel_count(), || {
+            let mut eq = LowPassInlineSimple::new();
+            eq.set_eq_freq(
+                niquist_freq as f64,
+                (resample_gcd as f64) * (resample_l as f64) * (resample_m as f64),
+            );
+            eq
+        });
+
         AudioFile {
-            eq: LowPassEffectSimple::new(data.channel_count()),
+            resampler_eq: resampler_eq,
             data,
             pointer: 0,
             sample_rate,
-            resample_l: 0,
-            resample_m: 0,
+            resample_l: resample_l,
+            resample_m: resample_m,
+            output_sample_rate: output_sample_rate,
         }
     }
     pub fn write_buffer(&mut self, audio_chunk: &mut AudioChunk) {
-        let channel_count = self.data.channel_count();
-        let lowest_sample_rate = min(audio_chunk.sample_rate, self.sample_rate);
-        let resample_gcd = get_gcd(audio_chunk.sample_rate, self.sample_rate);
-        let resample_l = usize::try_from(audio_chunk.sample_rate / resample_gcd).unwrap();
-        let resample_m = usize::try_from(self.sample_rate / resample_gcd).unwrap();
-        let niquist_freq = lowest_sample_rate / 2;
+        assert_eq!(audio_chunk.sample_rate, self.output_sample_rate);
         let buffer = audio_chunk.get_sample_block();
         let data = self.data.get_sample_block();
 
-        let resamples_size = usize::try_from(resample_m).unwrap() * buffer[0].len();
-        let mut resamples_buffer = AudioChunk::new(channel_count, resamples_size, self.sample_rate);
-        let input_data_size = resamples_size / resample_l;
-
         let pointer_at_start = self.pointer;
-        for dest_channel_id in 0..buffer.len() {
-            self.pointer = pointer_at_start;
-            let source_channel_id = if data.len() > dest_channel_id {
-                dest_channel_id
-            } else {
-                0
+
+        for channel_id in 0..buffer.len() {
+            if data.len() <= channel_id {
+                continue;
             };
-            for i in 0..input_data_size {
-                for j in 0..resample_l {
-                    resamples_buffer.get_sample_block()[source_channel_id][i * resample_l + j] =
-                        data[source_channel_id][self.pointer];
+
+            let dest_buffer = &mut buffer[channel_id];
+            let src_buffer = &data[channel_id];
+
+            let mut l = 0;
+            let mut m = 0;
+            let mut output_pointer = 0;
+            let mut input_pointer = pointer_at_start;
+            let mut current_sample = src_buffer[input_pointer];
+            let resampler = &mut self.resampler_eq[channel_id];
+
+            while output_pointer < dest_buffer.len() {
+                if l == 0 {
+                    if src_buffer.len() <= input_pointer {
+                        current_sample = 0;
+                    } else {
+                        current_sample = src_buffer[input_pointer];
+                    }
+                    input_pointer += 1;
                 }
-                self.pointer += 1;
-            }
-        }
+                let resampled_value = resampler.pipe_new_sample(current_sample);
+                if m == 0 {
+                    dest_buffer[output_pointer] = resampled_value;
+                    output_pointer += 1;
+                }
 
-        self.eq.set_eq_freq(
-            f64::from(niquist_freq),
-            u32::try_from(resample_l).unwrap() * self.sample_rate,
-        );
-        self.eq.pipe_new_sample(resamples_buffer.get_sample_block());
-
-        for dest_channel_id in 0..buffer.len() {
-            let source_channel_id = if data.len() > dest_channel_id {
-                dest_channel_id
-            } else {
-                0
-            };
-            let mut resample_pointer = 0;
-            for sample in buffer[dest_channel_id].iter_mut() {
-                *sample = resamples_buffer.get_sample_block()[source_channel_id][resample_pointer];
-                resample_pointer += resample_m;
+                l += 1;
+                m += 1;
+                if l > self.resample_l {
+                    l = 0;
+                }
+                if m > self.resample_m {
+                    m = 0;
+                }
             }
+            self.pointer = input_pointer;
         }
     }
 }
@@ -144,7 +166,7 @@ impl FileReader {
     }
 }
 
-fn parse_wave_file(raw_data: Vec<u8>) -> AudioFile {
+fn parse_wave_file(raw_data: Vec<u8>, output_sample_rate: u32) -> AudioFile {
     let raw_data_length = raw_data.len();
     let mut file_reader = FileReader::new(raw_data);
     file_reader.expect_data(&[0x52, 0x49, 0x46, 0x46]);
@@ -204,10 +226,10 @@ fn parse_wave_file(raw_data: Vec<u8>) -> AudioFile {
     }
     println!("Sample count {}", frame_count);
 
-    AudioFile::new(audio_data, sample_rate)
+    AudioFile::new(audio_data, sample_rate, output_sample_rate)
 }
 
-pub fn load_wave_file(file_name: &str) -> AudioFile {
+pub fn load_wave_file(file_name: &str, output_sample_rate: u32) -> AudioFile {
     let data = fs::read(file_name).expect("Cant read file");
-    parse_wave_file(data)
+    parse_wave_file(data, output_sample_rate)
 }
