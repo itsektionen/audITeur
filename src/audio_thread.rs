@@ -1,13 +1,9 @@
 use std::{
-    sync::mpsc::{Receiver, TryRecvError, sync_channel},
-    time::SystemTime,
+    env, sync::mpsc::{Receiver, TryRecvError, sync_channel}, time::SystemTime,
 };
 
 use cpal::{
-    SampleFormat, StreamConfig,
-    SupportedBufferSize::{Range, Unknown},
-    SupportedStreamConfig, SupportedStreamConfigRange,
-    traits::{DeviceTrait, HostTrait, StreamTrait},
+    Device, SampleFormat, StreamConfig, SupportedBufferSize::{Range, Unknown}, SupportedStreamConfig, SupportedStreamConfigRange, traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
 use crate::{
@@ -133,18 +129,32 @@ impl AudioOutputter {
     }
 }
 
-pub fn run() {
-    let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .expect("no output device found");
+fn print_device_info(device: &Device) {
     println!(
-        "Selected audio device: {}",
+        "Audio device: {}, ID: \"{}\"",
         device
             .description()
             .expect("unable to get device description")
-            .name()
-    );
+            .name(),
+        device
+            .id()
+            .expect("Unable to get device id")
+            )
+}
+
+pub fn run() {
+    let device_id = env::var("AUDITEUR_OUTPUT_DEVICE_ID").unwrap_or("no_audio_device_specified".to_owned());
+    println!("Target device id: \"{}\"", device_id);
+    let host = cpal::default_host();
+    let devices = host.devices().expect("Output devices");
+    let mut selected_device: Option<Device> = None;
+    for device in devices.into_iter() {
+        print_device_info(&device);
+        if device.id().expect("Unable to get device id").to_string() == device_id {
+            selected_device = Some(device);
+        }
+    }
+    let device = selected_device.expect("No audio device id matching AUDITEUR_OUTPUT_DEVICE_ID, please set AUDITEUR_OUTPUT_DEVICE_ID");
     let supported_config_range = device
         .supported_output_configs()
         .expect("Config query error");

@@ -52,6 +52,7 @@ impl LowPassInlineSimple {
         let alpha = dt / ((1.0 / cutoff_frequency) + dt);
         self.alpha = sample_from_float(alpha);
     }
+    #[inline(always)]
     pub fn pipe_new_sample(&mut self, sample: AudioSample) -> AudioSample {
         let result = multiply_sample(self.alpha, sample)
             + multiply_sample(AUDIO_SAMPLE_ONE - self.alpha, self.previous_sample);
