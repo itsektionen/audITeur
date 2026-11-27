@@ -32,13 +32,12 @@ impl AudioChunk {
         let mut audio_data: Vec<Vec<AudioSample>> = Vec::new();
         audio_data.reserve_exact(channel_count);
         for _ in 0..channel_count {
-            let mut data_vec: Vec<AudioSample> = Vec::new();
-            data_vec.resize(usize::try_from(frame_count).unwrap(), 0);
+            let mut data_vec: Vec<AudioSample> = vec![0; usize::try_from(frame_count).unwrap()];
             audio_data.push(data_vec);
         }
         AudioChunk {
             samples: audio_data,
-            sample_rate: sample_rate,
+            sample_rate,
         }
     }
     pub fn get_sample_block(&mut self) -> &'_ mut AudioSampleBlock {

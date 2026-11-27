@@ -2,14 +2,11 @@ use core::panic;
 use std::{
     cmp::min,
     fs::{self},
-    time::SystemTime,
 };
 
 use crate::{
-    audio_chunk::{
-        self, AUDIO_SAMPLE_ONE, AudioChunk, AudioSample, AudioSampleBlock, sample_from_float,
-    },
-    effects::{LowPassEffectSimple, LowPassInlineSimple},
+    audio_chunk::{AUDIO_SAMPLE_ONE, AudioChunk, AudioSample, sample_from_float},
+    effects::LowPassInlineSimple,
 };
 
 pub struct AudioFile {
@@ -23,10 +20,10 @@ pub struct AudioFile {
 }
 
 fn get_gcd(a: u32, b: u32) -> u32 {
-    if (a < b) {
+    if a < b {
         return get_gcd(b, a);
     }
-    if (a == b) {
+    if a == b {
         return a;
     }
     get_gcd(a - b, b)
@@ -58,13 +55,13 @@ impl AudioFile {
         });
 
         AudioFile {
-            resampler_eq: resampler_eq,
+            resampler_eq,
             data,
             pointer: 0,
             sample_rate,
-            resample_l: resample_l,
-            resample_m: resample_m,
-            output_sample_rate: output_sample_rate,
+            resample_l,
+            resample_m,
+            output_sample_rate,
         }
     }
     pub fn write_buffer(&mut self, audio_chunk: &mut AudioChunk) {
@@ -138,7 +135,7 @@ impl FileReader {
         u16::from(self.read_u8()) | (u16::from(self.read_u8()) << 8)
     }
     fn read_u24(&mut self) -> u32 {
-        (u32::from(self.read_u8()) << 0)
+        u32::from(self.read_u8())
             | (u32::from(self.read_u8()) << 8)
             | (u32::from(self.read_u8()) << 16)
     }
@@ -150,8 +147,8 @@ impl FileReader {
         let pcm_sample = match bit_depth {
             8 => u32::from(self.read_u8()) << 24,
             16 => u32::from(self.read_u16()) << 16,
-            24 => u32::from(self.read_u24()) << 8,
-            32 => u32::from(self.read_u32()),
+            24 => self.read_u24() << 8,
+            32 => self.read_u32(),
             _ => {
                 panic!("Unsupported bitdepth: {}", bit_depth)
             }
@@ -190,7 +187,7 @@ fn parse_wave_file(raw_data: Vec<u8>, output_sample_rate: u32) -> AudioFile {
     let audio_format = file_reader.read_u16();
     let channel_count = usize::from(file_reader.read_u16());
     let sample_rate = file_reader.read_u32();
-    let byte_per_second = file_reader.read_u32();
+    let _byte_per_second = file_reader.read_u32();
     let byte_per_block = file_reader.read_u16();
     let bits_per_sample = file_reader.read_u16();
     println!(

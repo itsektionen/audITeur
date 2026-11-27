@@ -1,22 +1,18 @@
-use core::sync;
 use std::{
-    ops::Add,
-    sync::mpsc::{Receiver, SendError, TryRecvError, sync_channel},
-    thread,
+    sync::mpsc::{Receiver, TryRecvError, sync_channel},
     time::SystemTime,
 };
 
 use cpal::{
-    BufferSize::{Default, Fixed},
-    SampleFormat, Stream, StreamConfig,
+    SampleFormat, StreamConfig,
     SupportedBufferSize::{Range, Unknown},
     SupportedStreamConfig, SupportedStreamConfigRange,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
 use crate::{
-    audio_chunk::{AudioChunk, AudioSample, AudioSampleBlock},
-    audio_file::{self, AudioFile},
+    audio_chunk::{AudioChunk, AudioSample},
+    audio_file::{self},
 };
 
 fn get_suitable_stream(config: &SupportedStreamConfigRange) -> Result<SupportedStreamConfig, &str> {
@@ -28,7 +24,7 @@ fn get_suitable_stream(config: &SupportedStreamConfigRange) -> Result<SupportedS
         _ => return Err("Unsupported sample format (needs I32"),
     };
     match config.buffer_size() {
-        Range { min, max } => {}
+        Range { min: _, max: _ } => {}
         Unknown => {
             return Err("Unknown Buffer size");
         }
@@ -41,7 +37,7 @@ fn get_suitable_stream(config: &SupportedStreamConfigRange) -> Result<SupportedS
 }
 
 fn format_config_range(config: &SupportedStreamConfigRange) -> String {
-    return format!(
+    format!(
         "Sample rate: [{}-{}], channels: {}, format: {}, buffer_size: {}",
         config.min_sample_rate(),
         config.max_sample_rate(),
@@ -55,7 +51,7 @@ fn format_config_range(config: &SupportedStreamConfigRange) -> String {
                 "unknown format".to_owned()
             }
         }
-    );
+    )
 }
 
 struct AudioOutputter {
@@ -71,7 +67,7 @@ impl AudioOutputter {
             sound_rx,
             current_data: AudioChunk::new(1, 1, config.sample_rate),
             current_sample: 2,
-            config: config,
+            config,
         }
     }
     fn write_more_of_current_chunk(&mut self, dest_buffer: &mut [i32], sample_index: &mut usize) {
@@ -121,18 +117,17 @@ impl AudioOutputter {
                 }
             },
         }
-        return true;
+        true
     }
 
     fn write_output_data(&mut self, output_buffer: &mut [i32], _: &cpal::OutputCallbackInfo) {
         let mut output_sample = 0;
         while output_sample < output_buffer.len() {
-            if self.is_at_end_of_chunk() {
-                if !self.try_get_next_chunk() {
+            if self.is_at_end_of_chunk()
+                && !self.try_get_next_chunk() {
                     self.fill_remaining_with_latest_data(output_buffer, output_sample);
                     return;
                 }
-            }
             self.write_more_of_current_chunk(output_buffer, &mut output_sample);
         }
     }
@@ -155,11 +150,8 @@ pub fn run() {
         .expect("Config query error");
     let mut stream_config = None;
     for supported_config in supported_config_range.clone() {
-        match get_suitable_stream(&supported_config) {
-            Ok(config) => {
-                stream_config = Some(config);
-            }
-            Err(_) => {}
+        if let Ok(config) = get_suitable_stream(&supported_config) {
+            stream_config = Some(config);
         }
     }
 
@@ -230,5 +222,5 @@ fn sample_to_i32(sample: AudioSample) -> i32 {
     if sample < i32::MIN.into() {
         return i32::MIN;
     }
-    return sample as i32;
+    sample as i32
 }

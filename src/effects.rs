@@ -1,5 +1,5 @@
 use crate::audio_chunk::{
-    AUDIO_SAMPLE_ONE, AudioChunk, AudioSample, AudioSampleBlock, multiply_sample, sample_from_float,
+    AUDIO_SAMPLE_ONE, AudioSample, AudioSampleBlock, multiply_sample, sample_from_float,
 };
 
 pub struct LowPassEffectSimple {
@@ -8,8 +8,7 @@ pub struct LowPassEffectSimple {
 }
 impl LowPassEffectSimple {
     pub fn new(channel_count: usize) -> Self {
-        let mut previous_samples: Vec<AudioSample> = Vec::new();
-        previous_samples.resize(channel_count, 0);
+        let mut previous_samples: Vec<AudioSample> = vec![0; channel_count];
 
         LowPassEffectSimple {
             previous_sample: previous_samples,
