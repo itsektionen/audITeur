@@ -1,9 +1,6 @@
 pub type AudioSample = i64;
 #[inline(always)]
 pub fn multiply_sample(a: AudioSample, b: AudioSample) -> AudioSample {
-    // While this is worse precission than i128 and casting back down,
-    // it is also WAY faster
-
     let combined = (a as i128) * (b as i128);
     (combined >> 32) as i64
 }
