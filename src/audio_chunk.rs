@@ -4,9 +4,8 @@ pub fn multiply_sample(a: AudioSample, b: AudioSample) -> AudioSample {
     // While this is worse precission than i128 and casting back down,
     // it is also WAY faster
 
-    // let combined = (a as i128) * (b as i128);
-    // (combined >> 32) as i64
-    (a >> 16) * (b >> 16)
+    let combined = (a as i128) * (b as i128);
+    (combined >> 32) as i64
 }
 pub fn sample_from_float(a: f64) -> AudioSample {
     let fixed_as_float = a * (AUDIO_SAMPLE_ONE as f64);

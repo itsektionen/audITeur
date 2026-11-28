@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    audio_chunk::{AUDIO_SAMPLE_ONE, AudioChunk, AudioSample, sample_from_float},
+    audio_chunk::{AUDIO_SAMPLE_ONE, AudioChunk, AudioSample, multiply_sample, sample_from_float},
     effects::LowPassInlineSimple,
 };
 
@@ -47,10 +47,7 @@ impl AudioFile {
         let mut resampler_eq: Vec<LowPassInlineSimple> = Vec::new();
         resampler_eq.resize_with(data.channel_count(), || {
             let mut eq = LowPassInlineSimple::new();
-            eq.set_eq_freq(
-                niquist_freq as f64,
-                (resample_gcd as f64) * (resample_l as f64) * (resample_m as f64),
-            );
+            eq.set_eq_freq(niquist_freq as f64, output_sample_rate as f64);
             eq
         });
 
@@ -79,37 +76,33 @@ impl AudioFile {
             let dest_buffer = &mut buffer[channel_id];
             let src_buffer = &data[channel_id];
 
-            let mut l = 0;
-            let mut m = 0;
-            let mut output_pointer = 0;
+            let mut src_sub_step = 0;
+            let step_size = sample_from_float(1.0 / self.resample_l as f64);
             let mut input_pointer = pointer_at_start;
-            let mut current_sample = src_buffer[input_pointer];
+
+            let resample_m = self.resample_m as i64;
+            let resample_l = self.resample_l as i64;
+
             let resampler = &mut self.resampler_eq[channel_id];
 
-            while output_pointer < dest_buffer.len() {
-                if l == 0 {
-                    if src_buffer.len() <= input_pointer {
-                        current_sample = 0;
-                    } else {
-                        current_sample = src_buffer[input_pointer];
-                    }
+            for output in dest_buffer.iter_mut() {
+                let sample_l = src_buffer.get(input_pointer).copied().unwrap_or(0);
+                let sample_r = src_buffer.get(input_pointer + 1).copied().unwrap_or(0);
+                let interpolated_sample = sample_l
+                    + multiply_sample(
+                        sample_r - sample_l,
+                        multiply_sample(step_size, src_sub_step),
+                    );
+
+                *output = resampler.pipe_new_sample(interpolated_sample);
+
+                src_sub_step += resample_m;
+                while src_sub_step > resample_l {
+                    src_sub_step -= resample_l;
                     input_pointer += 1;
                 }
-                let resampled_value = resampler.pipe_new_sample(current_sample);
-                if m == 0 {
-                    dest_buffer[output_pointer] = resampled_value;
-                    output_pointer += 1;
-                }
-
-                l += 1;
-                m += 1;
-                if l > self.resample_l {
-                    l = 0;
-                }
-                if m > self.resample_m {
-                    m = 0;
-                }
             }
+
             self.pointer = input_pointer;
         }
     }
